@@ -1,4 +1,3 @@
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 // Product search shows direct matches first within each family.
 const cfg = window.APP_CONFIG || {};
 
@@ -8,9 +7,15 @@ const configured =
   !cfg.SUPABASE_URL.includes("YOUR_PROJECT") &&
   !cfg.SUPABASE_PUBLISHABLE_KEY.includes("YOUR_");
 
-const supabase = configured
-  ? createClient(cfg.SUPABASE_URL, cfg.SUPABASE_PUBLISHABLE_KEY)
-  : null;
+let supabase = null;
+if (configured && navigator.onLine) {
+  try {
+    const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
+    supabase = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_PUBLISHABLE_KEY);
+  } catch (error) {
+    console.warn("Could not connect to Store Orders.", error);
+  }
+}
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -252,15 +257,16 @@ if (!configured) {
 
 async function bootstrap() {
   if (!supabase) {
-    setScreen("auth");
+    if (!openOfflineWriteList()) setScreen("auth");
     return;
   }
 
-  const { data } = await supabase.auth.getSession();
-
+  const { data, error } = await supabase.auth.getSession();
+  if (error && openOfflineWriteList()) return;
   session = data.session;
 
   if (!session) {
+    writeListStorage(writeListPointer, null);
     setScreen("auth");
     return;
   }
@@ -279,6 +285,7 @@ async function loadWorkspace() {
     .maybeSingle();
 
   if (error) {
+    if (openOfflineWriteList()) return;
     msg($("#workspaceMessage"), error.message);
     setScreen("workspace");
     return;
@@ -349,6 +356,7 @@ async function loadWorkspace() {
     Products is HOME screen.
   */
   showMain("products");
+  void syncWriteList();
 }
 
 /* =====================================================
@@ -383,6 +391,7 @@ async function refreshAll() {
     msg($("#appMessage"), p.error.message);
   } else {
     products = p.data || [];
+    cacheWriteListCatalog();
   }
 
   if (f.error) {
@@ -1651,12 +1660,14 @@ function renderCurrentOrders() {
     return 2;
   };
 
+  const familyNameForOrder = (order) =>
+    familyForProduct(productForOrder(order))?.name || "Other products";
+
   const active = [...activeOrders()].sort(
     (a, b) =>
       matchRank(a) - matchRank(b) ||
-      String(a.product_name || "").localeCompare(
-        String(b.product_name || "")
-      )
+      familyNameForOrder(a).localeCompare(familyNameForOrder(b)) ||
+      String(a.product_name || "").localeCompare(String(b.product_name || ""))
   );
 
   const hasMatches =
@@ -1697,6 +1708,7 @@ function renderCurrentOrders() {
   }
 
   let otherHeadingAdded = false;
+  let currentFamily;
 
   active.forEach((order) => {
     if (
@@ -1709,6 +1721,16 @@ function renderCurrentOrders() {
       heading.textContent = "Other current orders";
       host.append(heading);
       otherHeadingAdded = true;
+      currentFamily = null;
+    }
+
+    const familyName = familyNameForOrder(order);
+    if (familyName !== currentFamily) {
+      const heading = document.createElement("h3");
+      heading.className = "order-group-heading";
+      heading.textContent = familyName;
+      host.append(heading);
+      currentFamily = familyName;
     }
 
     const row = document.createElement("div");
@@ -2621,6 +2643,11 @@ $("#inviteForm")?.addEventListener(
 ===================================================== */
 
 async function signOut() {
+  writeListStorage(writeListPointer, null);
+  writeListKey = null;
+  writeListState = null;
+  writeListReview = null;
+  writeListDialog.close();
   if (channel) {
     await supabase.removeChannel(channel);
   }
@@ -2677,5 +2704,350 @@ if (supabase) {
 /* =====================================================
    START APP
 ===================================================== */
+
+/* Write List drafts stay on this phone until a batch is confirmed. */
+
+const writeListPointer = "store-orders:write-list:current";
+const writeListButton = button("Write List", "secondary write-list-button", openWriteList);
+writeListButton.insertAdjacentHTML("afterbegin", `
+  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+       stroke-width="2" stroke-linecap="round" aria-hidden="true">
+    <path d="M3 8a15 15 0 0 1 18 0M6 12a10 10 0 0 1 12 0M9 16a5 5 0 0 1 6 0M12 20h.01M3 3l18 18"/>
+  </svg>`);
+$("#signOutBtn")?.after(writeListButton);
+
+const writeListDialog = document.createElement("dialog");
+writeListDialog.className = "write-list-dialog";
+writeListDialog.setAttribute("aria-labelledby", "writeListTitle");
+writeListDialog.innerHTML = `
+  <div class="write-list-panel">
+    <div class="write-list-header">
+      <button type="button" class="secondary" id="writeListBack" aria-label="Back">←</button>
+      <h2 id="writeListTitle">Write List</h2>
+    </div>
+    <div id="writeListBody"></div>
+    <p id="writeListStatus" class="message" role="status"></p>
+    <button type="button" class="primary" id="writeListAction">Review list</button>
+  </div>`;
+document.body.append(writeListDialog);
+
+let writeListKey;
+let writeListState;
+let writeListReview;
+let writeListBusy = false;
+let writeListOffline = false;
+
+function readWriteListStorage(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+}
+
+function writeListStorage(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    msg($("#writeListStatus"), "This phone could not save the list. Keep this screen open and copy the text.");
+    return false;
+  }
+}
+
+function cacheWriteListCatalog() {
+  const key = `store-orders:write-list:${session.user.id}:${workspace.id}`;
+  writeListStorage(writeListPointer, key);
+  writeListStorage(`${key}:catalog`, products.map(({ id, name }) => ({ id, name })));
+}
+
+function openWriteList() {
+  const key = readWriteListStorage(writeListPointer);
+  if (!key || writeListBusy) return;
+  if (writeListKey !== key || !writeListState) {
+    writeListKey = key;
+    writeListState = readWriteListStorage(key) || { text: "", pending: null };
+  }
+  writeListReview = null;
+  renderWriteList();
+  if (!writeListDialog.open) writeListDialog.showModal();
+}
+
+function parseWriteList(text, catalog) {
+  return text.split(/\r?\n/).flatMap((raw) => {
+    const line = raw.trim().replace(/^[-•]\s+/, "");
+    if (!line) return [];
+    const explicit = line.match(/^(.+?)(?:\s*[-–—:]\s*|\s+x\s*|\s+)(\d+)\s*(?:cases?|cs)\.?$/i);
+    const plain = line.match(/^(.*?)(?:\s+[-–—:]?\s*|\s*[-–—:]\s*)(\d{1,3})$/);
+    const parsed = explicit || plain;
+    const name = (parsed?.[1] || line).replace(/\s*[-–—:]\s*$/, "").trim();
+    const normalize = (value) => normalizeName(value)
+      .replace(/(\d)\s*(oz|ml|l)\b/g, "$1$2");
+    const query = normalize(name);
+    const exact = catalog.filter((product) => normalize(product.name) === query);
+    const matches = exact.length ? exact : catalog.filter((product) =>
+      normalize(product.name).includes(query)
+    );
+    return [{
+      source: line,
+      productId: matches.length === 1 ? matches[0].id : "",
+      quantity: parsed ? Number(parsed[2]) : "",
+      skip: false,
+    }];
+  });
+}
+
+function renderWriteList() {
+  const body = $("#writeListBody");
+  const action = $("#writeListAction");
+  const title = $("#writeListTitle");
+  const pending = writeListState.pending;
+  body.replaceChildren();
+  action.disabled = writeListBusy;
+  $("#writeListBack").disabled = writeListBusy;
+  msg($("#writeListStatus"));
+
+  if (pending) {
+    title.textContent = pending.conflicts?.length ? "Check Current Orders" : "Write List";
+    if (!pending.conflicts?.length) {
+      msg(body, "Waiting to sync. Keep Store Orders open when signal returns.");
+      action.textContent = "Try sync";
+      action.disabled = writeListBusy || !navigator.onLine;
+      action.onclick = syncWriteList;
+      return;
+    }
+
+    const decisions = [];
+    for (const conflict of pending.conflicts) {
+      const item = pending.items.find((entry) => entry.product_id === conflict.product_id);
+      const label = document.createElement("label");
+      label.className = "write-list-row";
+      const current = conflict.order_id ? `Current order: ${conflict.quantity}` : "No longer on Current Orders";
+      label.append(`${item.name} · ${current} · Your list: ${item.quantity}`);
+      const select = document.createElement("select");
+      select.add(new Option("Choose what to do", ""));
+      if (conflict.order_id) select.add(new Option(`Keep ${conflict.quantity}`, "keep"));
+      select.add(new Option(`Set quantity to ${item.quantity}`, "set"));
+      if (!conflict.order_id) select.add(new Option("Leave off order", "skip"));
+      label.append(select);
+      body.append(label);
+      decisions.push({ conflict, select });
+    }
+
+    action.textContent = "Done";
+    action.onclick = () => {
+      if (decisions.some(({ select }) => !select.value)) {
+        msg($("#writeListStatus"), "Choose what to do for each item.");
+        return;
+      }
+      const items = pending.items.flatMap((item) => {
+        const decision = decisions.find(({ conflict }) => conflict.product_id === item.product_id);
+        if (!decision) return [item];
+        if (decision.select.value === "skip") return [];
+        return [{
+          ...item,
+          expected_id: decision.conflict.order_id,
+          expected_quantity: decision.conflict.quantity,
+          keep_existing: decision.select.value === "keep",
+        }];
+      });
+      if (!items.length) {
+        finishWriteList();
+        return;
+      }
+      const next = { ...writeListState, pending: { ...pending, items, conflicts: [] } };
+      if (!writeListStorage(writeListKey, next)) return;
+      writeListState = next;
+      renderWriteList();
+      void syncWriteList();
+    };
+    return;
+  }
+
+  const catalog = readWriteListStorage(`${writeListKey}:catalog`) || [];
+  if (!writeListReview) {
+    title.textContent = "Write List";
+    const label = document.createElement("label");
+    label.textContent = "Type or paste your list";
+    const textarea = document.createElement("textarea");
+    textarea.rows = 8;
+    textarea.spellcheck = false;
+    textarea.placeholder = "Celsius Orange — 2 cases";
+    textarea.value = writeListState.text;
+    label.append(textarea);
+    body.append(label);
+    textarea.oninput = () => {
+      writeListState.text = textarea.value;
+      if (writeListStorage(writeListKey, writeListState)) msg($("#writeListStatus"), "Saved on this phone");
+    };
+    msg($("#writeListStatus"), "Works without internet");
+    action.textContent = "Review list";
+    action.onclick = () => {
+      const rows = parseWriteList(textarea.value, catalog);
+      if (!rows.length || rows.length > 200) {
+        msg($("#writeListStatus"), "Enter 1 to 200 product lines.");
+        return;
+      }
+      writeListReview = rows;
+      renderWriteList();
+    };
+    return;
+  }
+
+  title.textContent = "Review list";
+  const sortedCatalog = [...catalog].sort((a, b) => a.name.localeCompare(b.name));
+  for (const row of writeListReview) {
+    const card = document.createElement("div");
+    card.className = "write-list-row";
+    const product = catalog.find(({ id }) => id === row.productId);
+    const summary = document.createElement("strong");
+    summary.textContent = `${product?.name || row.source} · ${row.skip ? "Skipped" : row.quantity ? `${row.quantity} cases` : "Check quantity"}`;
+    const editor = document.createElement("details");
+    const edit = document.createElement("summary");
+    edit.textContent = "Edit";
+    editor.append(edit);
+    editor.open = !row.skip && (!row.productId || !row.quantity);
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", "Product");
+    select.add(new Option("Choose a product", ""));
+    for (const { id, name } of sortedCatalog) select.add(new Option(name, id));
+    select.value = row.productId;
+    select.onchange = () => { row.productId = select.value; };
+    const qty = document.createElement("input");
+    qty.type = "number";
+    qty.min = "1";
+    qty.max = "999";
+    qty.value = row.quantity;
+    qty.setAttribute("aria-label", "Cases");
+    qty.oninput = () => { row.quantity = qty.value; };
+    const skipLabel = document.createElement("label");
+    const skip = document.createElement("input");
+    skip.type = "checkbox";
+    skip.checked = row.skip;
+    skip.onchange = () => { row.skip = skip.checked; };
+    skipLabel.append(skip, " Skip item");
+    editor.append(select, qty, skipLabel);
+    editor.addEventListener("toggle", () => {
+      if (editor.open) return;
+      const name = catalog.find(({ id }) => id === row.productId)?.name || row.source;
+      summary.textContent = `${name} · ${row.skip ? "Skipped" : row.quantity ? `${row.quantity} cases` : "Check quantity"}`;
+    });
+    card.append(summary, editor);
+    body.append(card);
+  }
+
+  action.textContent = "Done";
+  action.onclick = () => {
+    const items = writeListReview.filter((row) => !row.skip).map((row) => ({
+      product_id: row.productId,
+      name: catalog.find(({ id }) => id === row.productId)?.name,
+      quantity: Number(row.quantity),
+    }));
+    if (!items.length || items.some(({ name, quantity }) =>
+      !name || !Number.isInteger(quantity) || quantity < 1 || quantity > 999
+    )) {
+      msg($("#writeListStatus"), "Select a product and enter 1 to 999 cases for each item you want to add.");
+      return;
+    }
+    if (new Set(items.map(({ product_id }) => product_id)).size !== items.length) {
+      msg($("#writeListStatus"), "Use each product once. Combine duplicate rows or skip one.");
+      return;
+    }
+
+    const next = { ...writeListState, pending: { id: crypto.randomUUID(), items } };
+    if (!writeListStorage(writeListKey, next)) return;
+    writeListState = next;
+    renderWriteList();
+    void syncWriteList();
+  };
+}
+
+function finishWriteList() {
+  const cleared = { text: "", pending: null };
+  if (!writeListStorage(writeListKey, cleared)) return;
+  writeListState = cleared;
+  writeListReview = null;
+  if (writeListDialog.open) writeListDialog.close();
+  showMain("week");
+  msg($("#appMessage"), "Order ready");
+}
+
+async function syncWriteList() {
+  if (!navigator.onLine || writeListBusy) return;
+  if (writeListOffline && writeListState?.pending) {
+    window.location.reload();
+    return;
+  }
+  if (!workspace || !session) return;
+  const key = readWriteListStorage(writeListPointer);
+  if (!key || key !== `store-orders:write-list:${session.user.id}:${workspace.id}`) return;
+  if (writeListKey !== key || !writeListState) {
+    writeListKey = key;
+    writeListState = readWriteListStorage(key);
+  }
+  const pending = writeListState?.pending;
+  if (!pending || pending.conflicts?.length) return;
+
+  writeListBusy = true;
+  renderWriteList();
+  let result;
+  try {
+    result = await supabase.rpc("save_order_list", {
+      p_workspace_id: workspace.id,
+      p_batch_id: pending.id,
+      p_items: pending.items,
+    });
+  } catch (error) {
+    result = { error };
+  } finally {
+    writeListBusy = false;
+  }
+
+  if (result.error) {
+    if (!writeListDialog.open) writeListDialog.showModal();
+    renderWriteList();
+    msg($("#writeListStatus"), result.error.message || "Could not sync. Try again when connected.");
+    return;
+  }
+  if (result.data?.saved) {
+    await refreshAll();
+    finishWriteList();
+    return;
+  }
+
+  const next = { ...writeListState, pending: { ...pending, conflicts: result.data?.conflicts || [] } };
+  if (!writeListStorage(key, next)) return;
+  writeListState = next;
+  if (!writeListDialog.open) writeListDialog.showModal();
+  renderWriteList();
+}
+
+function openOfflineWriteList() {
+  if (!readWriteListStorage(writeListPointer)) return false;
+  writeListOffline = true;
+  setScreen("app");
+  app.classList.add("offline-write-list-only");
+  openWriteList();
+  return true;
+}
+
+$("#writeListBack").onclick = () => {
+  if (writeListReview && !writeListState.pending) {
+    writeListReview = null;
+    renderWriteList();
+  } else {
+    writeListDialog.close();
+  }
+};
+writeListDialog.addEventListener("cancel", (event) => {
+  if (writeListBusy) event.preventDefault();
+});
+window.addEventListener("online", () => {
+  if (writeListOffline && !writeListState?.pending) return;
+  void syncWriteList();
+});
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./orders-offline-sw.js").catch(console.warn);
+}
 
 bootstrap();

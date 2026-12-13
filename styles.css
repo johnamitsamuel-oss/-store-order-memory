@@ -859,3 +859,70 @@ dialog::backdrop {
     width: 100%;
   }
 }
+
+.write-list-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+.write-list-dialog {
+  width: min(36rem, calc(100% - 1.5rem));
+  max-height: 90dvh;
+  padding: 1rem;
+}
+
+.write-list-panel,
+.write-list-panel #writeListBody,
+.write-list-row {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.write-list-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.write-list-header h2 {
+  margin: 0;
+}
+
+.write-list-panel textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  resize: vertical;
+  border: 1px solid #d1d5db;
+  border-radius: 14px;
+  padding: 0.75rem;
+  font: inherit;
+}
+
+.write-list-row {
+  padding: 0.75rem;
+  border: 1px solid #d1d5db;
+  border-radius: 14px;
+}
+
+.write-list-row summary {
+  color: #2563eb;
+  cursor: pointer;
+}
+
+.write-list-row select,
+.write-list-row input[type="number"] {
+  display: block;
+  width: 100%;
+  margin: 0.5rem 0;
+}
+
+.offline-write-list-only .header-actions > :not(.write-list-button),
+.offline-write-list-only .main-tabs,
+.offline-write-list-only #productsScreen,
+.offline-write-list-only #weekScreen,
+.offline-write-list-only #historyScreen {
+  display: none;
+}
