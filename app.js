@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
-
+// Product search shows direct matches first within each family.
 const cfg = window.APP_CONFIG || {};
 
 const configured =
