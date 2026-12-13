@@ -491,6 +491,15 @@ function prepareProductResultArea() {
    PRODUCTS SEARCH
 ===================================================== */
 
+const addProductButton = $("#demoBtn");
+if (addProductButton) {
+  addProductButton.parentElement.querySelector(".muted")?.remove();
+  addProductButton.textContent = "Add product";
+  addProductButton.type = "submit";
+  addProductButton.setAttribute("form", "productForm");
+  addProductButton.classList.add("hidden");
+}
+
 function renderProducts() {
   const host = $("#productList");
 
@@ -509,10 +518,12 @@ function renderProducts() {
   const submitBtn =
     $("#productForm button[type='submit']");
 
+  addProductButton?.classList.add("hidden");
+
   if (!query) {
     if (submitBtn) {
       submitBtn.disabled = false;
-      submitBtn.textContent = "Add new product";
+      submitBtn.textContent = "Add product";
     }
 
     if (empty) {
@@ -529,12 +540,10 @@ function renderProducts() {
     (product) => normalizeName(product.name) === query
   );
 
-  /*
-    DUPLICATE PROTECTION:
+  if (addProductButton && matches.length && !exactMatch) {
+    addProductButton.classList.remove("hidden");
+  }
 
-    If typing already finds an existing product,
-    Add New Product cannot be pressed.
-  */
   if (matches.length) {
     if (submitBtn) {
       submitBtn.disabled = true;
@@ -546,7 +555,7 @@ function renderProducts() {
     if (submitBtn) {
       submitBtn.disabled = false;
       submitBtn.textContent =
-        "Add new product";
+        "Add product";
     }
   }
 
@@ -554,7 +563,7 @@ function renderProducts() {
     if (empty) {
       empty.classList.remove("hidden");
       empty.textContent =
-        "No matching product. If this is a new item, press Add new product.";
+        "No matching product. If this is a new item, press Add product.";
     }
 
     return;
@@ -951,13 +960,12 @@ $("#productForm")?.addEventListener(
       return;
     }
 
-    /*
-      If existing search result exists,
-      absolutely no duplicate creation.
-    */
-    const matches = matchingProducts(name);
+    const query = normalizeName(name);
+    const alreadyExists = products.some(
+      (product) => normalizeName(product.name) === query
+    );
 
-    if (matches.length) {
+    if (alreadyExists) {
       msg(
         $("#productMessage"),
         "Matching product already exists. Use the result below."
@@ -2454,71 +2462,6 @@ $("#joinWorkspaceForm")?.addEventListener(
     }
 
     await loadWorkspace();
-  }
-);
-
-/* =====================================================
-   DEMO PRODUCTS
-===================================================== */
-
-$("#demoBtn")?.addEventListener(
-  "click",
-  async () => {
-    const demo = [
-      "Coca-Cola 20oz",
-      "Sprite 20oz",
-      "Diet Coke 20oz",
-      "Red Bull 12oz",
-      "Monster Original",
-      "Monster Mango",
-    ];
-
-    const existingNames =
-      new Set(
-        products.map((p) =>
-          normalizeName(p.name)
-        )
-      );
-
-    const rows = demo
-      .filter(
-        (name) =>
-          !existingNames.has(
-            normalizeName(name)
-          )
-      )
-      .map((name) => ({
-        workspace_id: workspace.id,
-        name,
-        default_quantity: 1,
-        active: true,
-        created_by: session.user.id,
-      }));
-
-    if (!rows.length) {
-      msg(
-        $("#productMessage"),
-        "Example products already exist."
-      );
-
-      return;
-    }
-
-    const { error } =
-      await supabase
-        .from("products")
-        .insert(rows);
-
-    if (error) {
-      msg(
-        $("#productMessage"),
-        error.message
-      );
-
-      return;
-    }
-
-    await refreshAll();
   }
 );
 
