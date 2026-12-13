@@ -768,6 +768,21 @@ dialog::backdrop {
     padding-top: 14px;
   }
 
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+
+  .shell input:not([type="checkbox"]),
+  .shell select,
+  dialog input:not([type="checkbox"]),
+  dialog select,
+  dialog textarea {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 16px;
+  }
+
   .auth-card {
     margin-top: 20px;
     padding: 20px;
@@ -784,7 +799,8 @@ dialog::backdrop {
   }
 
   .main-tab {
-    flex: 1;
+    flex: 1 1 0;
+    min-width: 0;
     padding-left: 10px;
     padding-right: 10px;
   }
@@ -812,9 +828,11 @@ dialog::backdrop {
 
   .item-title {
     font-size: 1rem;
+    overflow-wrap: anywhere;
   }
 
   .qty-controls {
+    flex-wrap: wrap;
     justify-content: flex-end;
     align-self: center;
   }
@@ -847,7 +865,11 @@ dialog::backdrop {
   }
 
   .family-form {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .family-actions {
+    flex-wrap: wrap;
   }
 
   .family-product-row {
@@ -865,6 +887,31 @@ dialog::backdrop {
   align-items: center;
   gap: 0.35rem;
   white-space: nowrap;
+}
+
+@media (max-width: 540px) {
+  .header-actions {
+    gap: 6px;
+  }
+
+  .header-actions > button {
+    padding-inline: 7px;
+    font-size: 0.875rem;
+    white-space: nowrap;
+  }
+
+  .header-actions > .menu-button {
+    min-width: 44px;
+    font-size: 1.25rem;
+  }
+
+  .header-actions > .write-list-button {
+    margin-inline-start: auto;
+  }
+
+  .offline-write-list-only .header-actions > .write-list-button {
+    margin-inline-start: 0;
+  }
 }
 
 .write-list-dialog {
