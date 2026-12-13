@@ -207,13 +207,16 @@ function matchingProducts(searchText) {
         (product.family_id && familyIds.has(product.family_id))
     )
     .sort((a, b) => {
+      const aMatches = normalizeName(a.name).includes(query);
+      const bMatches = normalizeName(b.name).includes(query);
+
+      if (aMatches !== bMatches) {
+        return aMatches ? -1 : 1;
+      }
+
       const aActive = !!activeOrderFor(a.id);
       const bActive = !!activeOrderFor(b.id);
 
-      /*
-        Products already on Current Orders
-        appear FIRST.
-      */
       if (aActive !== bActive) {
         return aActive ? -1 : 1;
       }
@@ -481,30 +484,7 @@ function hideOldStats() {
 ===================================================== */
 
 function prepareProductResultArea() {
-  const host = $("#productList");
-
-  if (!host) return;
-
-  const card = host.closest(".list-card");
-
-  if (!card) return;
-
-  const heading = card.querySelector("h2");
-  const eyebrow = card.querySelector(".eyebrow");
-  const description = card.querySelector(".muted");
-
-  if (heading) {
-    heading.textContent = "Smart suggestions";
-  }
-
-  if (eyebrow) {
-    eyebrow.textContent = "This store";
-  }
-
-  if (description) {
-    description.textContent =
-      "Suggestions use only this store's products, families, and order history.";
-  }
+  $("#productList")?.closest(".list-card")?.querySelector(".list-head")?.remove();
 }
 
 /* =====================================================
@@ -594,11 +574,6 @@ function renderProducts() {
 
   const suggestions = matches.filter((product) => product !== exactMatch);
   if (!suggestions.length) return;
-
-  const suggestionLabel = document.createElement("div");
-  suggestionLabel.className = "suggestions-label";
-  suggestionLabel.textContent = "Suggestions from this store";
-  host.append(suggestionLabel);
 
   const familyGroups = new Map();
   const ungrouped = [];
