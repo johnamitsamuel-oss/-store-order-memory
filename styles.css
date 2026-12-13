@@ -975,3 +975,42 @@ dialog::backdrop {
 .offline-write-list-only #historyScreen {
   display: none;
 }
+
+.write-list-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  align-items: end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.write-list-controls[hidden] {
+  display: none;
+}
+
+.write-list-controls input,
+.write-list-picker input {
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+}
+
+.write-list-picker {
+  margin-top: 8px;
+}
+
+.write-list-picker button {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  text-align: left;
+}
+
+.write-list-row-status {
+  margin: 8px 0 0;
+  color: #92400e;
+}
+
+.write-list-skip {
+  margin-top: 8px;
+}

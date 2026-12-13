@@ -2873,17 +2873,25 @@ function renderWriteList() {
     textarea.rows = 8;
     textarea.spellcheck = false;
     textarea.placeholder = "Celsius Orange — 2 cases";
-    textarea.value = writeListState.text;
+    textarea.value = titleCaseName(writeListState.text);
     label.append(textarea);
     body.append(label);
-    textarea.oninput = () => {
-      writeListState.text = textarea.value;
+    textarea.oninput = (event) => {
+      if (event.isComposing) return;
+      const formatted = titleCaseName(textarea.value);
+      if (formatted !== textarea.value) {
+        const { selectionStart, selectionEnd, selectionDirection } = textarea;
+        textarea.value = formatted;
+        textarea.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+      }
+      writeListState.text = formatted;
       if (writeListStorage(writeListKey, writeListState)) msg($("#writeListStatus"), "Saved on this phone");
     };
+    textarea.oncompositionend = textarea.oninput;
     msg($("#writeListStatus"), "Works without internet");
     action.textContent = "Review list";
     action.onclick = () => {
-      const rows = parseWriteList(textarea.value, catalog);
+      const rows = parseWriteList(titleCaseName(textarea.value), catalog);
       if (!rows.length || rows.length > 200) {
         msg($("#writeListStatus"), "Enter 1 to 200 product lines.");
         return;
@@ -2895,45 +2903,120 @@ function renderWriteList() {
   }
 
   title.textContent = "Review list";
-  const sortedCatalog = [...catalog].sort((a, b) => a.name.localeCompare(b.name));
+  const validCases = (value) => /^[0-9]+$/.test(String(value)) &&
+    Number(value) >= 1 && Number(value) <= 999;
+  const canSubmit = () => {
+    const included = writeListReview.filter((row) => !row.skip);
+    return included.length > 0 && included.every((row) =>
+      catalog.some(({ id }) => id === row.productId) && validCases(row.quantity)
+    );
+  };
+  const updateAction = () => {
+    action.disabled = writeListBusy || !canSubmit();
+  };
+
   for (const row of writeListReview) {
     const card = document.createElement("div");
     card.className = "write-list-row";
-    const product = catalog.find(({ id }) => id === row.productId);
-    const summary = document.createElement("strong");
-    summary.textContent = `${product?.name || row.source} · ${row.skip ? "Skipped" : row.quantity ? `${row.quantity} cases` : "Check quantity"}`;
-    const editor = document.createElement("details");
-    const edit = document.createElement("summary");
-    edit.textContent = "Edit";
-    editor.append(edit);
-    editor.open = !row.skip && (!row.productId || !row.quantity);
-    const select = document.createElement("select");
-    select.setAttribute("aria-label", "Product");
-    select.add(new Option("Choose a product", ""));
-    for (const { id, name } of sortedCatalog) select.add(new Option(name, id));
-    select.value = row.productId;
-    select.onchange = () => { row.productId = select.value; };
+    const name = document.createElement("strong");
+    const controls = document.createElement("div");
+    controls.className = "write-list-controls";
+
+    const cases = document.createElement("label");
+    cases.textContent = "Cases";
     const qty = document.createElement("input");
-    qty.type = "number";
-    qty.min = "1";
-    qty.max = "999";
+    qty.type = "text";
+    qty.inputMode = "numeric";
+    qty.placeholder = "Enter qty";
     qty.value = row.quantity;
-    qty.setAttribute("aria-label", "Cases");
-    qty.oninput = () => { row.quantity = qty.value; };
-    const skipLabel = document.createElement("label");
-    const skip = document.createElement("input");
-    skip.type = "checkbox";
-    skip.checked = row.skip;
-    skip.onchange = () => { row.skip = skip.checked; };
-    skipLabel.append(skip, " Skip item");
-    editor.append(select, qty, skipLabel);
-    editor.addEventListener("toggle", () => {
-      if (editor.open) return;
-      const name = catalog.find(({ id }) => id === row.productId)?.name || row.source;
-      summary.textContent = `${name} · ${row.skip ? "Skipped" : row.quantity ? `${row.quantity} cases` : "Check quantity"}`;
-    });
-    card.append(summary, editor);
+    cases.append(qty);
+
+    const choose = document.createElement("button");
+    choose.type = "button";
+    choose.className = "secondary";
+    choose.setAttribute("aria-expanded", "false");
+    controls.append(cases, choose);
+
+    const picker = document.createElement("div");
+    picker.className = "write-list-picker";
+    picker.hidden = true;
+    const search = document.createElement("input");
+    search.type = "search";
+    search.setAttribute("aria-label", "Search products");
+    search.placeholder = "Search products";
+    const results = document.createElement("div");
+    picker.append(search, results);
+
+    const status = document.createElement("p");
+    status.className = "write-list-row-status";
+    status.setAttribute("aria-live", "polite");
+    const skip = document.createElement("button");
+    skip.type = "button";
+    skip.className = "ghost write-list-skip";
+
+    const updateRow = () => {
+      const product = catalog.find(({ id }) => id === row.productId);
+      name.textContent = product?.name || row.source;
+      choose.textContent = product ? "Change product" : "Choose product";
+      skip.textContent = row.skip ? "Include item" : "Skip item";
+      controls.hidden = row.skip;
+      status.textContent = row.skip ? "Skipped" :
+        qty.value && !validCases(qty.value) ? "Enter a whole number from 1 to 999." :
+        !product ? "Choose a matching product." : "";
+      status.hidden = !status.textContent;
+      updateAction();
+    };
+    const closePicker = () => {
+      picker.hidden = true;
+      choose.setAttribute("aria-expanded", "false");
+    };
+
+    qty.oninput = () => {
+      row.quantity = validCases(qty.value) ? qty.value : "";
+      qty.setAttribute("aria-invalid", String(Boolean(qty.value) && !row.quantity));
+      updateRow();
+    };
+    search.oninput = () => {
+      results.replaceChildren();
+      const words = normalizeName(search.value).split(" ").filter(Boolean);
+      if (!words.length) return;
+      const matches = catalog.filter(({ name }) => {
+        const normalized = normalizeName(name);
+        return words.every((word) => normalized.includes(word));
+      });
+      if (!matches.length) results.textContent = "No matching products.";
+      for (const product of matches.slice(0, 12)) {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "ghost";
+        option.textContent = product.name;
+        option.onclick = () => {
+          row.productId = product.id;
+          closePicker();
+          updateRow();
+          choose.focus();
+        };
+        results.append(option);
+      }
+      if (matches.length > 12) results.append(" Type more to narrow results.");
+    };
+    choose.onclick = () => {
+      if (!picker.hidden) {
+        closePicker();
+        return;
+      }
+      picker.hidden = false;
+      choose.setAttribute("aria-expanded", "true");
+      search.focus();
+    };
+    skip.onclick = () => {
+      row.skip = !row.skip;
+      closePicker();
+      updateRow();
+    };
+    card.append(name, controls, picker, status, skip);
     body.append(card);
+    updateRow();
   }
 
   action.textContent = "Done";
