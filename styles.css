@@ -698,6 +698,8 @@ dialog::backdrop {
 
 .dialog-close {
   align-self: flex-start;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .family-form {
