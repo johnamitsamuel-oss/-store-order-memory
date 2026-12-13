@@ -545,6 +545,9 @@ function renderProducts() {
   }
 
   const matches = matchingProducts(searchText);
+  const exactMatch = matches.find(
+    (product) => normalizeName(product.name) === query
+  );
 
   /*
     DUPLICATE PROTECTION:
@@ -555,8 +558,9 @@ function renderProducts() {
   if (matches.length) {
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.textContent =
-        "Matching product found";
+      submitBtn.textContent = exactMatch
+        ? "Matching product found"
+        : "Similar products found";
     }
   } else {
     if (submitBtn) {
@@ -580,6 +584,17 @@ function renderProducts() {
     empty.classList.add("hidden");
   }
 
+  if (exactMatch) {
+    const heading = document.createElement("div");
+    heading.className = "suggestion-section-heading";
+    heading.textContent = "Matching product found";
+    host.append(heading);
+    renderProductResult(host, exactMatch);
+  }
+
+  const suggestions = matches.filter((product) => product !== exactMatch);
+  if (!suggestions.length) return;
+
   const suggestionLabel = document.createElement("div");
   suggestionLabel.className = "suggestions-label";
   suggestionLabel.textContent = "Suggestions from this store";
@@ -588,7 +603,7 @@ function renderProducts() {
   const familyGroups = new Map();
   const ungrouped = [];
 
-  matches.forEach((product) => {
+  suggestions.forEach((product) => {
     if (!product.family_id) {
       ungrouped.push(product);
       return;
